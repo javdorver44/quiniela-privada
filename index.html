@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Acceso privado</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1419;color:#e6edf3;
+ font-family:system-ui,Segoe UI,Roboto,sans-serif;padding:16px;box-sizing:border-box}
+main{max-width:420px;background:#161b22;border:1px solid #2b3440;border-radius:14px;padding:22px}
+h1{font-size:20px;margin:0 0 10px} p{line-height:1.5;color:#c9d1d9}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3440;background:#0f1419;color:#e6edf3;font:inherit;margin:8px 0}
+button{background:#238636;color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}
+label{font-size:14px;color:#8b98a5}
+</style></head><body>
+<main><h1>Acceso privado</h1><p id="msg">Abriendo...</p>
+<form id="f" hidden><label>Pega aquí tu enlace de invitación<input id="k" autocomplete="off" spellcheck="false"></label><button>Entrar</button></form></main>
+<script>
+(async () => {
+  const LS = 'quiniela_v2_clave', msg = document.getElementById('msg'), f = document.getElementById('f');
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const pide = t => { msg.textContent = t; f.hidden = false; };
+  if (!(window.crypto && crypto.subtle && window.DecompressionStream)) { msg.textContent = 'Tu navegador es antiguo. Ábrelo con Chrome, Safari, Firefox o Edge actualizados.'; return; }
+  let clave = decodeURIComponent(location.hash.slice(1)).trim();
+  if (clave) history.replaceState(null, '', location.pathname + location.search);
+  clave = clave || localStorage.getItem(LS) || '';
+  async function entra(cl) {
+    msg.textContent = 'Abriendo...'; f.hidden = true;
+    try {
+      const c = await (await fetch('contenido.json', {cache: 'no-cache'})).json();
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(cl.toLowerCase()), 'PBKDF2', false, ['deriveKey']);
+      const kek = await crypto.subtle.deriveKey({name: 'PBKDF2', salt: b64(c.sal), iterations: c.iter, hash: 'SHA-256'}, base, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+      let inv = null;
+      for (const s of c.llaves) {
+        try { inv = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(s.iv)}, kek, b64(s.c)))); break; } catch (e) { /* no es esta */ }
+      }
+      if (!inv) { localStorage.removeItem(LS); return pide('Esta invitación no vale o ya no está activa. Pide un enlace nuevo a quien te invitó.'); }
+      const llave = await crypto.subtle.importKey('raw', b64(inv.k), 'AES-GCM', false, ['decrypt']);
+      const comp = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(c.iv)}, llave, b64(c.datos));
+      const pagina = await new Response(new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate'))).text();
+      localStorage.setItem(LS, cl);
+      localStorage.setItem('quiniela_v2_inv', inv.id);
+      document.open(); document.write(pagina); document.close();
+    } catch (e) { pide('No se pudo abrir. Comprueba la conexión y vuelve a intentarlo.'); }
+  }
+  f.onsubmit = e => { e.preventDefault(); const v = document.getElementById('k').value.trim(), m = v.match(/#([a-z0-9]+)\s*$/i); entra(m ? m[1] : v); };
+  addEventListener('hashchange', () => {   // enlace pegado en una pestaña que ya estaba abierta
+    const h = decodeURIComponent(location.hash.slice(1)).trim();
+    if (h) { history.replaceState(null, '', location.pathname + location.search); entra(h); }
+  });
+  if (clave) entra(clave); else pide('Esta página es privada. Para entrar necesitas el enlace personal que te han enviado.');
+})();
+</script></body></html>
